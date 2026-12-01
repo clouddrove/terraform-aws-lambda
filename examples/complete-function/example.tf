@@ -18,7 +18,7 @@ module "lambda" {
 
   filename                          = "../../lambda_packages/index.zip" # -- The content of index.py should be present in zip format
   handler                           = "index.lambda_handler"
-  runtime                           = "python3.10"
+  runtime                           = "python3.12"
   compatible_architectures          = ["arm64"]
   timeout                           = 60
   reserved_concurrent_executions    = 90

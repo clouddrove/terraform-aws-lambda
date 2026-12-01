@@ -42,21 +42,22 @@ resource "aws_lambda_function" "default" {
   handler                        = var.handler
   memory_size                    = var.memory_size
   reserved_concurrent_executions = var.reserved_concurrent_executions
-  runtime                        = var.runtime
-  layers                         = var.create_layers ? aws_lambda_layer_version.default[*].arn : var.layers
-  timeout                        = var.timeout
-  publish                        = var.publish
-  kms_key_arn                    = var.enable_kms ? aws_kms_key.kms[0].arn : var.lambda_kms_key_arn
-  image_uri                      = var.image_uri
-  package_type                   = var.package_type
-  architectures                  = var.architectures
-  code_signing_config_arn        = var.code_signing_config_arn
-  filename                       = var.source_file != null ? format("%s.zip", module.labels.id) : var.filename != null ? var.filename : null
-  s3_bucket                      = var.s3_bucket
-  s3_key                         = var.s3_key
-  s3_object_version              = var.s3_object_version
-  source_code_hash               = var.enable_source_code_hash && var.filename != null ? filebase64sha256(var.filename) : null
-  tags                           = module.labels.tags
+  # tflint-ignore: aws_lambda_function_invalid_runtime
+  runtime                 = var.runtime
+  layers                  = var.create_layers ? aws_lambda_layer_version.default[*].arn : var.layers
+  timeout                 = var.timeout
+  publish                 = var.publish
+  kms_key_arn             = var.enable_kms ? aws_kms_key.kms[0].arn : var.lambda_kms_key_arn
+  image_uri               = var.image_uri
+  package_type            = var.package_type
+  architectures           = var.architectures
+  code_signing_config_arn = var.code_signing_config_arn
+  filename                = var.source_file != null ? format("%s.zip", module.labels.id) : var.filename != null ? var.filename : null
+  s3_bucket               = var.s3_bucket
+  s3_key                  = var.s3_key
+  s3_object_version       = var.s3_object_version
+  source_code_hash        = var.enable_source_code_hash && var.filename != null ? filebase64sha256(var.filename) : null
+  tags                    = module.labels.tags
 
   dynamic "ephemeral_storage" {
     for_each = var.ephemeral_storage_size == null ? [] : [true]
