@@ -1,5 +1,5 @@
 provider "aws" {
-  region = "us-east-1"
+  region = "ca-central-1"
 }
 
 locals {
@@ -18,11 +18,12 @@ module "lambda" {
 
   filename                          = "../../lambda_packages/index.zip" # -- The content of index.py should be present in zip format
   handler                           = "index.lambda_handler"
-  runtime                           = "python3.8"
+  runtime                           = "python3.12"
   compatible_architectures          = ["arm64"]
   timeout                           = 60
   reserved_concurrent_executions    = 90
   cloudwatch_logs_retention_in_days = 7
+  recursive_loop                    = "Terminate"
 
   # -- ARNs of Triggers
   source_arns = [""]
