@@ -27,7 +27,7 @@ resource "aws_lambda_layer_version" "default" {
   compatible_runtimes      = element(var.compatible_runtimes, count.index)
   compatible_architectures = var.compatible_architectures
   skip_destroy             = var.skip_destroy
-  source_code_hash         = var.enable_source_code_hash ? filebase64sha256(element(var.layer_filenames, count.index)) : null
+  source_code_hash         = var.enable_source_code_hash && length(var.layer_filenames) > 0 ? filebase64sha256(element(var.layer_filenames, count.index)) : null
 }
 
 ##-----------------------------------------------------------------------------
@@ -55,7 +55,7 @@ resource "aws_lambda_function" "default" {
   s3_bucket                      = var.s3_bucket
   s3_key                         = var.s3_key
   s3_object_version              = var.s3_object_version
-  source_code_hash               = var.enable_source_code_hash ? filebase64sha256(var.filename) : null
+  source_code_hash               = var.enable_source_code_hash && var.filename != null ? filebase64sha256(var.filename) : null
   tags                           = module.labels.tags
 
   dynamic "ephemeral_storage" {
@@ -117,10 +117,11 @@ resource "aws_lambda_function" "default" {
   }
 
   dynamic "vpc_config" {
-    for_each = var.subnet_ids != null && var.security_group_ids != null ? [true] : []
+    for_each = try(length(var.subnet_ids) > 0, false) && try(length(var.security_group_ids) > 0, false) ? [true] : []
     content {
-      security_group_ids = var.security_group_ids
-      subnet_ids         = var.subnet_ids
+      security_group_ids          = var.security_group_ids
+      subnet_ids                  = var.subnet_ids
+      ipv6_allowed_for_dual_stack = var.ipv6_allowed_for_dual_stack
     }
   }
 
@@ -165,6 +166,7 @@ resource "aws_iam_role" "default" {
   assume_role_policy   = var.assume_role_policy
   max_session_duration = var.max_session_duration
   permissions_boundary = var.permissions_boundary
+  tags                 = module.labels.tags
 }
 
 ##-----------------------------------------------------------------------------
@@ -176,6 +178,7 @@ resource "aws_iam_policy" "default" {
   path        = var.aws_iam_policy_path
   description = "Additional permission for ${module.labels.id} Lambda Function IAMRole."
   policy      = data.aws_iam_policy_document.default[0].json
+  tags        = module.labels.tags
 }
 
 #tfsec:ignore:aws-iam-no-policy-wildcards
@@ -202,12 +205,14 @@ resource "aws_iam_role_policy_attachment" "default" {
 ##-----------------------------------------------------------------------------
 data "aws_caller_identity" "current" {}
 data "aws_region" "current" {}
+data "aws_partition" "current" {}
 
 resource "aws_kms_key" "kms" {
   count                              = var.enable && var.enable_kms ? !var.existing_cloudwatch_log_group ? 2 : 1 : 0
   deletion_window_in_days            = var.kms_key_deletion_window
   enable_key_rotation                = var.enable_key_rotation
   bypass_policy_lockout_safety_check = var.bypass_policy_lockout_safety_check
+  tags                               = module.labels.tags
 }
 
 resource "aws_kms_alias" "kms-alias" {
@@ -331,4 +336,192 @@ resource "aws_iam_role_policy_attachment" "logs" {
   count      = var.enable && var.create_iam_role && var.attach_cloudwatch_logs_policy ? 1 : 0
   role       = aws_iam_role.default[0].name
   policy_arn = aws_iam_policy.logs[0].arn
+}
+
+resource "aws_iam_role_policy_attachment" "network" {
+  count      = var.enable && var.create_iam_role && var.attach_network_policy ? 1 : 0
+  role       = aws_iam_role.default[0].name
+  policy_arn = "arn:${data.aws_partition.current.partition}:iam::aws:policy/service-role/AWSLambdaVPCAccessExecutionRole"
+}
+
+resource "aws_iam_role_policy_attachment" "tracing" {
+  count      = var.enable && var.create_iam_role && var.attach_tracing_policy ? 1 : 0
+  role       = aws_iam_role.default[0].name
+  policy_arn = "arn:${data.aws_partition.current.partition}:iam::aws:policy/AWSXRayDaemonWriteAccess"
+}
+
+resource "aws_iam_role_policy_attachment" "additional" {
+  count      = var.enable && var.create_iam_role ? length(var.additional_policy_arns) : 0
+  role       = aws_iam_role.default[0].name
+  policy_arn = var.additional_policy_arns[count.index]
+}
+
+##-----------------------------------------------------------------------------
+## Lambda Alias for versioning and traffic shifting.
+##-----------------------------------------------------------------------------
+resource "aws_lambda_alias" "default" {
+  count            = var.enable && var.create_alias ? 1 : 0
+  name             = var.alias_name
+  description      = var.alias_description
+  function_name    = aws_lambda_function.default[0].function_name
+  function_version = coalesce(var.alias_function_version, aws_lambda_function.default[0].version)
+
+  dynamic "routing_config" {
+    for_each = length(var.alias_routing_config) > 0 ? [true] : []
+    content {
+      additional_version_weights = var.alias_routing_config
+    }
+  }
+}
+
+##-----------------------------------------------------------------------------
+## Lambda Function URL for direct HTTPS invocation.
+##-----------------------------------------------------------------------------
+resource "aws_lambda_function_url" "default" {
+  count              = var.enable && var.create_lambda_function_url ? 1 : 0
+  function_name      = aws_lambda_function.default[0].function_name
+  qualifier          = var.function_url_qualifier != null ? var.function_url_qualifier : (var.create_alias ? aws_lambda_alias.default[0].name : null)
+  authorization_type = var.authorization_type
+  invoke_mode        = var.invoke_mode
+
+  dynamic "cors" {
+    for_each = var.cors != null ? [var.cors] : []
+    content {
+      allow_credentials = try(cors.value.allow_credentials, null)
+      allow_headers     = try(cors.value.allow_headers, null)
+      allow_methods     = try(cors.value.allow_methods, null)
+      allow_origins     = try(cors.value.allow_origins, null)
+      expose_headers    = try(cors.value.expose_headers, null)
+      max_age           = try(cors.value.max_age, null)
+    }
+  }
+}
+
+##-----------------------------------------------------------------------------
+## Asynchronous invocation configuration (retries and destinations).
+##-----------------------------------------------------------------------------
+resource "aws_lambda_function_event_invoke_config" "default" {
+  count                        = var.enable && var.create_async_event_config ? 1 : 0
+  function_name                = aws_lambda_function.default[0].function_name
+  qualifier                    = var.async_event_qualifier != null ? var.async_event_qualifier : (var.create_alias ? aws_lambda_alias.default[0].name : null)
+  maximum_event_age_in_seconds = var.maximum_event_age_in_seconds
+  maximum_retry_attempts       = var.maximum_retry_attempts
+
+  dynamic "destination_config" {
+    for_each = var.destination_on_failure != null || var.destination_on_success != null ? [true] : []
+    content {
+      dynamic "on_failure" {
+        for_each = var.destination_on_failure != null ? [true] : []
+        content {
+          destination = var.destination_on_failure
+        }
+      }
+      dynamic "on_success" {
+        for_each = var.destination_on_success != null ? [true] : []
+        content {
+          destination = var.destination_on_success
+        }
+      }
+    }
+  }
+}
+
+##-----------------------------------------------------------------------------
+## Provisioned Concurrency configuration to eliminate cold starts.
+##-----------------------------------------------------------------------------
+resource "aws_lambda_provisioned_concurrency_config" "default" {
+  count                             = var.enable && var.provisioned_concurrent_executions != null && try(var.provisioned_concurrent_executions > 0, false) ? 1 : 0
+  function_name                     = aws_lambda_function.default[0].function_name
+  qualifier                         = coalesce(var.provisioned_concurrency_qualifier, var.create_alias ? aws_lambda_alias.default[0].name : aws_lambda_function.default[0].version)
+  provisioned_concurrent_executions = var.provisioned_concurrent_executions
+  skip_destroy                      = var.provisioned_concurrency_skip_destroy
+}
+
+##-----------------------------------------------------------------------------
+## Event Source Mappings for SQS, Kinesis, DynamoDB, MSK, etc.
+##-----------------------------------------------------------------------------
+resource "aws_lambda_event_source_mapping" "default" {
+  for_each = var.enable ? var.event_source_mapping : {}
+
+  function_name = aws_lambda_function.default[0].arn
+
+  event_source_arn                   = try(each.value.event_source_arn, null)
+  batch_size                         = try(each.value.batch_size, null)
+  maximum_batching_window_in_seconds = try(each.value.maximum_batching_window_in_seconds, null)
+  enabled                            = try(each.value.enabled, true)
+  starting_position                  = try(each.value.starting_position, null)
+  starting_position_timestamp        = try(each.value.starting_position_timestamp, null)
+  parallelization_factor             = try(each.value.parallelization_factor, null)
+  maximum_record_age_in_seconds      = try(each.value.maximum_record_age_in_seconds, null)
+  bisect_batch_on_function_error     = try(each.value.bisect_batch_on_function_error, null)
+  maximum_retry_attempts             = try(each.value.maximum_retry_attempts, null)
+  tumbling_window_in_seconds         = try(each.value.tumbling_window_in_seconds, null)
+  function_response_types            = try(each.value.function_response_types, null)
+  topics                             = try(each.value.topics, null)
+  queues                             = try(each.value.queues, null)
+  kms_key_arn                        = try(each.value.kms_key_arn, null)
+  tags                               = module.labels.tags
+
+  dynamic "destination_config" {
+    for_each = try(each.value.destination_arn_on_failure, null) != null ? [true] : []
+    content {
+      on_failure {
+        destination_arn = each.value.destination_arn_on_failure
+      }
+    }
+  }
+
+  dynamic "scaling_config" {
+    for_each = try(each.value.scaling_config, null) != null ? [each.value.scaling_config] : []
+    content {
+      maximum_concurrency = try(scaling_config.value.maximum_concurrency, null)
+    }
+  }
+
+  dynamic "filter_criteria" {
+    for_each = try(each.value.filter_criteria, null) != null ? [each.value.filter_criteria] : []
+    content {
+      dynamic "filter" {
+        for_each = try(filter_criteria.value.filters, [filter_criteria.value])
+        content {
+          pattern = try(filter.value.pattern, null)
+        }
+      }
+    }
+  }
+
+  dynamic "self_managed_event_source" {
+    for_each = try(each.value.self_managed_event_source, null) != null ? [each.value.self_managed_event_source] : []
+    content {
+      endpoints = self_managed_event_source.value.endpoints
+    }
+  }
+
+  dynamic "source_access_configuration" {
+    for_each = try(each.value.source_access_configuration, [])
+    content {
+      type = source_access_configuration.value.type
+      uri  = source_access_configuration.value.uri
+    }
+  }
+}
+
+##-----------------------------------------------------------------------------
+## Recursion loop detection configuration.
+##-----------------------------------------------------------------------------
+resource "aws_lambda_function_recursion_config" "default" {
+  count          = var.enable && var.recursive_loop != null ? 1 : 0
+  function_name  = aws_lambda_function.default[0].function_name
+  recursive_loop = var.recursive_loop
+}
+
+##-----------------------------------------------------------------------------
+## Runtime Management configuration.
+##-----------------------------------------------------------------------------
+resource "aws_lambda_runtime_management_config" "default" {
+  count               = var.enable && var.create_runtime_management_config ? 1 : 0
+  function_name       = aws_lambda_function.default[0].function_name
+  qualifier           = var.runtime_management_qualifier
+  update_runtime_on   = var.update_runtime_on
+  runtime_version_arn = var.runtime_version_arn
 }

@@ -70,7 +70,8 @@ variable "s3_object_version" {
 
 variable "handler" {
   type        = string
-  description = "The function entrypoint in your code."
+  default     = null
+  description = "The function entrypoint in your code. Required when package_type is Zip."
 }
 
 variable "description" {
@@ -99,8 +100,8 @@ variable "timeout" {
 
 variable "runtime" {
   type        = string
-  default     = "python3.7"
-  description = "Runtimes."
+  default     = "python3.12"
+  description = "Identifier of the function's runtime."
 }
 
 variable "reserved_concurrent_executions" {
@@ -468,4 +469,185 @@ variable "logging_config" {
     log_group             = optional(string)
   })
   default = null
+}
+
+variable "ipv6_allowed_for_dual_stack" {
+  type        = bool
+  default     = false
+  description = "Whether to allow outbound IPv6 traffic on VPC functions that are connected to dual-stack subnets."
+}
+
+variable "attach_network_policy" {
+  type        = bool
+  default     = false
+  description = "Controls whether AWSLambdaVPCAccessExecutionRole policy should be attached to the IAM role for VPC-enabled Lambda functions."
+}
+
+variable "attach_tracing_policy" {
+  type        = bool
+  default     = false
+  description = "Controls whether AWSXRayDaemonWriteAccess policy should be attached to the IAM role for X-Ray tracing."
+}
+
+variable "additional_policy_arns" {
+  type        = list(string)
+  default     = []
+  description = "List of additional IAM policy ARNs to attach to the created Lambda IAM role."
+}
+
+variable "create_alias" {
+  type        = bool
+  default     = false
+  description = "Whether to create a Lambda Alias for versioning and traffic shifting."
+}
+
+variable "alias_name" {
+  type        = string
+  default     = "live"
+  description = "Name for the Lambda Alias."
+}
+
+variable "alias_description" {
+  type        = string
+  default     = null
+  description = "Description of the Lambda Alias."
+}
+
+variable "alias_function_version" {
+  type        = string
+  default     = null
+  description = "Lambda function version for which you are creating the alias. Defaults to the published version of the function."
+}
+
+variable "alias_routing_config" {
+  type        = map(number)
+  default     = {}
+  description = "Map of additional Lambda function version to traffic weight (0.0 to 1.0) for alias weighted routing."
+}
+
+variable "create_lambda_function_url" {
+  type        = bool
+  default     = false
+  description = "Whether to create a Lambda Function URL for direct HTTPS invocation."
+}
+
+variable "authorization_type" {
+  type        = string
+  default     = "NONE"
+  description = "The type of authentication that the function URL uses. Valid values: AWS_IAM or NONE."
+}
+
+variable "invoke_mode" {
+  type        = string
+  default     = "BUFFERED"
+  description = "Determines how Lambda responds to an invocation. Valid values: BUFFERED or RESPONSE_STREAM."
+}
+
+variable "function_url_qualifier" {
+  type        = string
+  default     = null
+  description = "Alias name or '$LATEST' for the Lambda Function URL. Defaults to the created alias if create_alias is true."
+}
+
+variable "cors" {
+  type = object({
+    allow_credentials = optional(bool)
+    allow_headers     = optional(list(string))
+    allow_methods     = optional(list(string))
+    allow_origins     = optional(list(string))
+    expose_headers    = optional(list(string))
+    max_age           = optional(number)
+  })
+  default     = null
+  description = "CORS settings to be used by the Lambda Function URL."
+}
+
+variable "create_async_event_config" {
+  type        = bool
+  default     = false
+  description = "Whether to configure asynchronous invocation settings (retries and destinations) for the Lambda function."
+}
+
+variable "async_event_qualifier" {
+  type        = string
+  default     = null
+  description = "Lambda function version or alias name for async event invoke config."
+}
+
+variable "maximum_event_age_in_seconds" {
+  type        = number
+  default     = null
+  description = "Maximum age of a request that Lambda sends to a function for processing in seconds (60 to 21600)."
+}
+
+variable "maximum_retry_attempts" {
+  type        = number
+  default     = null
+  description = "Maximum number of times to retry when the function returns an error (0 to 2)."
+}
+
+variable "destination_on_failure" {
+  type        = string
+  default     = null
+  description = "ARN of the destination resource (SQS, SNS, Lambda, EventBridge) for failed asynchronous invocations."
+}
+
+variable "destination_on_success" {
+  type        = string
+  default     = null
+  description = "ARN of the destination resource (SQS, SNS, Lambda, EventBridge) for successful asynchronous invocations."
+}
+
+variable "provisioned_concurrent_executions" {
+  type        = number
+  default     = null
+  description = "Amount of capacity to allocate for Provisioned Concurrency. Must be >= 1 to create."
+}
+
+variable "provisioned_concurrency_qualifier" {
+  type        = string
+  default     = null
+  description = "Lambda function version or alias name for provisioned concurrency. Defaults to the created alias or published version."
+}
+
+variable "provisioned_concurrency_skip_destroy" {
+  type        = bool
+  default     = false
+  description = "Whether to retain the provisioned concurrency configuration upon destruction."
+}
+
+variable "event_source_mapping" {
+  type        = any
+  default     = {}
+  description = "Map of event source mapping configurations (SQS, Kinesis, DynamoDB, MSK, etc.) to attach to the Lambda function."
+}
+
+variable "recursive_loop" {
+  type        = string
+  default     = null
+  description = "Lambda function recursion detection setting. Valid values: Terminate or Allow."
+}
+
+variable "create_runtime_management_config" {
+  type        = bool
+  default     = false
+  description = "Whether to create a runtime management configuration for the Lambda function."
+}
+
+variable "runtime_management_qualifier" {
+  type        = string
+  default     = null
+  description = "Version of the function for runtime management configuration."
+}
+
+variable "update_runtime_on" {
+  type        = string
+  default     = "Auto"
+  description = "Sets the runtime update mode. Valid values: Auto, FunctionUpdate, Manual."
+}
+
+variable "runtime_version_arn" {
+  type        = string
+  default     = null
+  description = "ARN of the runtime version. Required when update_runtime_on is Manual."
 }
