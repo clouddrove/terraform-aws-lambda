@@ -100,7 +100,7 @@ variable "timeout" {
 
 variable "runtime" {
   type        = string
-  default     = "python3.12"
+  default     = "python3.10"
   description = "Identifier of the function's runtime."
 }
 
