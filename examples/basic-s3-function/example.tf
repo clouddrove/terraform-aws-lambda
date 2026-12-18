@@ -17,7 +17,7 @@ module "lambda" {
   s3_bucket   = "clouddrove-secure-bucket-test"
   s3_key      = "index.zip"
   handler     = "index.handler"
-  runtime     = "nodejs18.x"
+  runtime     = "nodejs20.x"
   variables = {
     foo = "bar"
   }
