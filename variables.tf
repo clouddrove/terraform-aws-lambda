@@ -441,6 +441,34 @@ variable "aws_iam_policy_path" {
   description = "IAM policy path default value"
 }
 
+variable "iam_policy_name_suffix" {
+  type        = string
+  default     = "additional-permissions"
+  description = "Suffix for the Lambda additional-permissions IAM policy name."
+
+  validation {
+    condition     = trimspace(var.iam_policy_name_suffix) != ""
+    error_message = "iam_policy_name_suffix must not be empty."
+  }
+}
+
+variable "iam_policy_description" {
+  type        = string
+  default     = null
+  description = "Optional description for the Lambda additional-permissions IAM policy."
+}
+
+variable "logs_policy_name_suffix" {
+  type        = string
+  default     = "cloudwatch-logging"
+  description = "Suffix for the Lambda CloudWatch logging IAM policy name."
+
+  validation {
+    condition     = trimspace(var.logs_policy_name_suffix) != ""
+    error_message = "logs_policy_name_suffix must not be empty."
+  }
+}
+
 variable "max_session_duration" {
   type        = number
   default     = null
