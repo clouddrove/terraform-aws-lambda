@@ -172,9 +172,9 @@ resource "aws_iam_role" "default" {
 ##-----------------------------------------------------------------------------
 resource "aws_iam_policy" "default" {
   count       = var.enable && var.create_iam_role ? 1 : 0
-  name        = format("%s-additional-permissions", module.labels.id)
+  name        = format("%s-%s", module.labels.id, var.iam_policy_name_suffix)
   path        = var.aws_iam_policy_path
-  description = "Additional permission for ${module.labels.id} Lambda Function IAMRole."
+  description = var.iam_policy_description != null ? var.iam_policy_description : "Additional permission for ${module.labels.id} Lambda Function IAMRole."
   policy      = data.aws_iam_policy_document.default[0].json
 }
 
@@ -321,7 +321,7 @@ data "aws_iam_policy_document" "logs" {
 
 resource "aws_iam_policy" "logs" {
   count  = var.enable && var.create_iam_role && var.attach_cloudwatch_logs_policy ? 1 : 0
-  name   = format("%s-cloudwatch-logging", module.labels.id)
+  name   = format("%s-%s", module.labels.id, var.logs_policy_name_suffix)
   path   = var.policy_path
   policy = data.aws_iam_policy_document.logs[0].json
   tags   = module.labels.tags

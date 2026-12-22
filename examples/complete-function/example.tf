@@ -23,6 +23,9 @@ module "lambda" {
   timeout                           = 60
   reserved_concurrent_executions    = 90
   cloudwatch_logs_retention_in_days = 7
+  iam_policy_name_suffix            = "logging"
+  iam_policy_description            = "IAM policy for logging from a lambda"
+  logs_policy_name_suffix           = "logs-iam-policy"
 
   # -- ARNs of Triggers
   source_arns = [""]
